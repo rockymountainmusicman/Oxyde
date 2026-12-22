@@ -18,8 +18,11 @@ juce_add_plugin(Oxyde
     COMPANY_NAME "uFx"
     PLUGIN_MANUFACTURER_CODE uFx1
     PLUGIN_CODE Oxyd
-    FORMATS VST3 Standalone
+    FORMATS VST3 Standalone AU
     PRODUCT_NAME "Oxyde"
+    BUNDLE_ID com.ufxaudio.oxyde
+    MICROPHONE_PERMISSION_ENABLED TRUE
+    MICROPHONE_PERMISSION_TEXT "Oxyde needs your audio input to process it."
     IS_SYNTH FALSE
     NEEDS_MIDI_INPUT FALSE
     NEEDS_MIDI_OUTPUT FALSE

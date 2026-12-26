@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "bookends/BookendsStrip.h"
 
 using APF = juce::AudioParameterFloat;
 
@@ -36,7 +37,7 @@ OxydeProcessor::OxydeProcessor()
     : AudioProcessor (BusesProperties()
                           .withInput  ("Input",  juce::AudioChannelSet::stereo(), true)
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
-      apvts (*this, nullptr, "STATE", createLayout())
+      apvts (*this, nullptr, "STATE", umberfield::Bookends::with (createLayout()))
 {
 }
 
@@ -66,6 +67,7 @@ oxyde::Params OxydeProcessor::readParams() const
 
 void OxydeProcessor::prepareToPlay (double sampleRate, int)
 {
+    bookends.prepare (sampleRate);
     tape.prepare (sampleRate);
     tape.update (readParams());
     setLatencySamples (tape.latencySamples());
@@ -73,6 +75,7 @@ void OxydeProcessor::prepareToPlay (double sampleRate, int)
 
 void OxydeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
 {
+    const auto bookended = bookends.around (buffer);
     juce::ScopedNoDenormals noDenormals;
     const int n = buffer.getNumSamples(), nch = buffer.getNumChannels();
     if (n == 0 || nch == 0) return;
@@ -128,7 +131,7 @@ void OxydeProcessor::applyPreset (int index)
 {
     const auto& t = presetTable();
     if (! juce::isPositiveAndBelow (index, (int) t.size())) return;
-    for (auto* prm : getParameters())
+    for (auto* prm : umberfield::Bookends::others (getParameters()))
         if (auto* p = dynamic_cast<juce::RangedAudioParameter*> (prm))
             if (p->paramID != "output") p->setValueNotifyingHost (p->getDefaultValue());
     for (const auto& kv : t[(size_t) index].values)
@@ -136,7 +139,7 @@ void OxydeProcessor::applyPreset (int index)
             p->setValueNotifyingHost (p->convertTo0to1 (kv.second));
 }
 
-juce::AudioProcessorEditor* OxydeProcessor::createEditor() { return new OxydeEditor (*this); }
+juce::AudioProcessorEditor* OxydeProcessor::createEditor() { return umberfield::withBookends (new OxydeEditor (*this), apvts); }
 
 void OxydeProcessor::getStateInformation (juce::MemoryBlock& dest)
 {
@@ -145,6 +148,7 @@ void OxydeProcessor::getStateInformation (juce::MemoryBlock& dest)
 
 void OxydeProcessor::setStateInformation (const void* data, int size)
 {
+    bookends.off();   // songs from before Bookends open without it
     if (auto xml = getXmlFromBinary (data, size))
         if (xml->hasTagName (apvts.state.getType()))
             apvts.replaceState (juce::ValueTree::fromXml (*xml));

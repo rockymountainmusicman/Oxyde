@@ -1,8 +1,10 @@
 #pragma once
 
 #include "PluginProcessor.h"
-#include "Look.h"
+#include "Engraved.h"
 #include "UserPresets.h"
+
+// The panel, after the plugin's icon: a reel-to-reel tape machine standing on the shelf.
 
 // Two reels that turn at the chosen tape speed, the machine's name plate and two VU meters.
 class ReelView : public juce::Component
@@ -12,9 +14,13 @@ public:
     void paint (juce::Graphics&) override;
     void tick();
 private:
+    void drawDeck (juce::Graphics&);
     void drawReel (juce::Graphics&, juce::Point<float> c, float radius, float angle, float fill);
+    void drawTape (juce::Graphics&);
     void drawVu (juce::Graphics&, juce::Rectangle<float>, float db, const juce::String& label);
     OxydeProcessor& proc;
+    engraved::SharedFonts fonts;
+    engraved::Still deck;
     float angle = 0.0f, inDb = -40.0f, outDb = -40.0f;
 };
 
@@ -37,12 +43,16 @@ private:
     void timerCallback() override { reels.tick(); syncSpeed(); }
     void setupKnob (Knob&, const juce::String& id, const juce::String& title, const juce::String& suffix);
     void syncSpeed();
+    void drawStill (juce::Graphics&);
 
-    PedalLookAndFeel look { juce::Colour (0xffd9773a) };   // must stay the first member
+    engraved::Look look { { engraved::colour::salmon, engraved::colour::steel,
+                            juce::Colour (0xff2f343a), engraved::colour::steel, 0 } };   // black bakelite knobs with steel caps; must stay the first member
 
     OxydeProcessor& processor;
     juce::Component content;
-    static constexpr int baseW = 900, baseH = 540;
+    static constexpr int baseW = 900, baseH = 580;
+    engraved::Still scene;
+    juce::Typeface::Ptr nameFace;
 
     ReelView reels;
     juce::ComboBox machineBox;

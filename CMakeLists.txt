@@ -45,7 +45,9 @@ target_sources(Oxyde PRIVATE
     Source/PluginEditor.cpp
     Source/PluginEditor.h
     Source/UserPresets.h
-    Source/Look.h
+    Source/Engraved.h
+    Source/EngravedFonts.h
+    Source/NameFont.h
     Source/dsp/OxydeDsp.h)
 
 target_compile_definitions(Oxyde PUBLIC

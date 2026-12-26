@@ -1,6 +1,20 @@
 #include "PluginEditor.h"
 
-namespace { const juce::Colour rust { 0xffd9773a }; }
+#include "NameFont.h"
+
+using namespace engraved;
+using namespace engraved::colour;
+
+namespace
+{
+    constexpr float w = 900.0f, h = 580.0f, railY = 54.0f, cabTop = 72.0f, shelfTop = 526.0f, rule = 366.0f;
+
+    // inside the deck's picture
+    constexpr float reelR = 90.0f, reelY = 98.0f, fullPack = 0.90f, thinPack = 0.60f;
+    const P supply (116.0f, reelY), takeUp (376.0f, reelY), guideL (172.0f, 206.0f), guideR (320.0f, 206.0f);
+    const R heads (204.0f, 184.0f, 84.0f, 38.0f), plate (446.0f, 178.0f, 366.0f, 34.0f);
+    const juce::Colour oxide (0xff7a4b3a);
+}
 
 void ReelView::tick()
 {
@@ -13,87 +27,164 @@ void ReelView::tick()
     repaint();
 }
 
+// the parts of the deck that stand still
+void ReelView::drawDeck (juce::Graphics& g)
+{
+    g.fillAll (steel);
+    {
+        juce::Random rnd (1935);
+        g.setColour (ink.withAlpha (0.10f));
+        for (int i = 0; i < 180; ++i)       // brushed metal
+        {
+            const float x = rnd.nextFloat() * (float) getWidth(), y = rnd.nextFloat() * (float) getHeight();
+            cutLine (g, { x, y }, { x + 14.0f + rnd.nextFloat() * 60.0f, y }, 0.9f);
+        }
+    }
+    for (auto c : { supply, takeUp })       // each reel's shadow on the deck
+    {
+        g.setColour (ink.withAlpha (0.55f));
+        g.fillEllipse (disc (c.translated (5.0f, 5.0f), reelR));
+    }
+}
+
 void ReelView::drawReel (juce::Graphics& g, juce::Point<float> c, float radius, float a, float fill)
 {
-    g.setColour (juce::Colour (0xff3a2c22));
-    g.fillEllipse (juce::Rectangle<float> (radius * 2 * fill, radius * 2 * fill).withCentre (c));      // the tape pack
-    g.setColour (juce::Colour (0xffb8b8bc));
-    g.drawEllipse (juce::Rectangle<float> (radius * 2, radius * 2).withCentre (c), 2.0f);
+    // the tape pack, wound in rings
+    g.setColour (paper);
+    g.fillEllipse (disc (c, radius));
+    g.setColour (oxide);
+    g.fillEllipse (disc (c, radius * fill));
+    g.setColour (ink);
+    for (float r = radius * 0.42f; r < radius * fill; r += 4.0f) g.drawEllipse (disc (c, r), 0.9f);
+    g.drawEllipse (disc (c, radius * fill), 1.8f);
+
+    // the flange in front of it: a steel plate with three round windows, which turn with the reel
+    juce::Path flange;
+    flange.setUsingNonZeroWinding (false);
+    flange.addEllipse (disc (c, radius));
+    constexpr float third = juce::MathConstants<float>::twoPi / 3.0f;
+    for (int k = 0; k < 3; ++k) flange.addEllipse (disc (turned (c, a + (float) k * third, radius * 0.585f), radius * 0.285f));
+    g.setColour (paper);
+    g.fillPath (flange);
+    {
+        juce::Graphics::ScopedSaveState save (g);
+        g.reduceClipRegion (flange);
+        g.setColour (ink);
+        for (float d = -radius; d < radius; d += 5.0f)      // the light stays where it is as the reel turns
+        {
+            const float half = std::sqrt (juce::jmax (0.0f, radius * radius - d * d)), low = (d / radius + 1.0f) * 0.5f;
+            cutLine (g, { c.x + half * (0.92f - 0.85f * low), c.y + d }, { c.x + half * 1.03f, c.y + d }, 1.0f + 2.2f * low);
+        }
+    }
+    g.setColour (ink);
+    for (int k = 0; k < 3; ++k) g.drawEllipse (disc (turned (c, a + (float) k * third, radius * 0.585f), radius * 0.285f), 2.0f);
+    g.drawEllipse (disc (c, radius), 2.8f);
+    g.drawEllipse (disc (c, radius - 5.0f), 0.9f);
+
+    // the hub, with its three slots
+    g.setColour (steel); g.fillEllipse (disc (c, radius * 0.23f));
+    g.setColour (ink);   g.drawEllipse (disc (c, radius * 0.23f), 2.2f);
+    g.fillEllipse (disc (c, radius * 0.075f));
     for (int k = 0; k < 3; ++k)
     {
-        juce::Path spoke;
-        spoke.addRoundedRectangle (-4.0f, -radius * 0.95f, 8.0f, radius * 0.7f, 3.0f);
-        g.setColour (juce::Colour (0xffcfcfd4));
-        g.fillPath (spoke, juce::AffineTransform::rotation (a + (float) k * juce::MathConstants<float>::twoPi / 3.0f).translated (c));
+        const float t = a + ((float) k + 0.5f) * third;
+        g.drawLine ({ turned (c, t, radius * 0.08f), turned (c, t, radius * 0.175f) }, 3.4f);
     }
-    g.setColour (juce::Colour (0xff1a1a1d));
-    g.fillEllipse (juce::Rectangle<float> (radius * 0.35f, radius * 0.35f).withCentre (c));
+}
+
+// the tape: off the full reel, round a guide, past the heads, round the other guide and up onto the empty reel
+void ReelView::drawTape (juce::Graphics& g)
+{
+    const P off (supply.x - reelR * fullPack * 0.35f, supply.y + reelR * fullPack * 0.93f), on (takeUp.x + reelR * thinPack * 0.35f, takeUp.y + reelR * thinPack * 0.93f);
+    juce::Path tape;
+    tape.startNewSubPath (off);
+    tape.lineTo (guideL.x - 2.0f, guideL.y + 8.0f);
+    tape.lineTo (guideR.x + 2.0f, guideR.y + 8.0f);
+    tape.lineTo (on);
+    g.setColour (ink);   g.strokePath (tape, juce::PathStrokeType (5.2f, juce::PathStrokeType::curved));
+    g.setColour (oxide); g.strokePath (tape, juce::PathStrokeType (2.2f, juce::PathStrokeType::curved));
 }
 
 void ReelView::drawVu (juce::Graphics& g, juce::Rectangle<float> r, float db, const juce::String& label)
 {
-    g.setColour (juce::Colour (0xfff1e2b8));
-    g.fillRoundedRectangle (r, 6.0f);
-    const auto pivot = juce::Point<float> (r.getCentreX(), r.getBottom() + r.getHeight() * 0.35f);
-    const float len = r.getHeight() * 1.05f;
-    g.setColour (juce::Colour (0xff3b2f20));
+    g.setColour (ink);   g.fillRoundedRectangle (r.expanded (5.0f), 6.0f);
+    g.setColour (brass); g.drawRoundedRectangle (r.expanded (2.8f), 4.5f, 1.4f);
+    g.setColour (ivory); g.fillRoundedRectangle (r, 3.0f);
+
+    juce::Graphics::ScopedSaveState save (g);
+    g.reduceClipRegion (r.toNearestInt());
+    const auto pivot = P (r.getCentreX(), r.getBottom() + r.getHeight() * 0.26f);
+    const float len = r.getHeight() * 1.10f;
+    auto angleFor = [] (float vu) { return -0.48f + 0.96f * juce::jlimit (0.0f, 1.0f, (vu + 20.0f) / 23.0f); };
+    juce::Path arc, red;
+    arc.addCentredArc (pivot.x, pivot.y, len * 0.80f, len * 0.80f, 0, angleFor (-20), angleFor (0), true);
+    red.addCentredArc (pivot.x, pivot.y, len * 0.80f, len * 0.80f, 0, angleFor (0), angleFor (3), true);
+    g.setColour (ink); g.strokePath (arc, juce::PathStrokeType (1.6f));
+    g.setColour (hot); g.strokePath (red, juce::PathStrokeType (4.0f));
+    g.setFont (fonts->labelFont (12.5f));
     for (int d : { -20, -10, -7, -5, -3, -1, 0, 1, 3 })
     {
-        const float t = juce::jlimit (0.0f, 1.0f, ((float) d + 20.0f) / 23.0f), ang = -0.75f + 1.5f * t;
-        const auto p1 = pivot + juce::Point<float> (std::sin (ang), -std::cos (ang)) * len * 0.82f;
-        const auto p2 = pivot + juce::Point<float> (std::sin (ang), -std::cos (ang)) * len * 0.9f;
-        g.setColour (d >= 0 ? juce::Colour (0xffc0392b) : juce::Colour (0xff3b2f20));
-        g.drawLine ({ p1, p2 }, 1.5f);
+        const float a = angleFor ((float) d);
+        g.setColour (d >= 0 ? hot : ink);
+        g.drawLine ({ turned (pivot, a, len * 0.79f), turned (pivot, a, len * 0.87f) }, 1.7f);
+        if (d == -20 || d == -10 || d == -5 || d == 0 || d == 3)
+            g.drawText (juce::String (std::abs (d)), R (24.0f, 12.0f).withCentre (turned (pivot, a, len * 0.935f)), juce::Justification::centred, false);
     }
+    g.setColour (ink);
+    g.setFont (fonts->titleFont (15.5f));
+    g.drawText (label, R (r.getX() + 9.0f, r.getBottom() - 25.0f, 50.0f, 18.0f), juce::Justification::centredLeft);
+
     // 0 VU = -18 dBFS
-    const float vu = db + 18.0f, t = juce::jlimit (0.0f, 1.0f, (vu + 20.0f) / 23.0f), ang = -0.75f + 1.5f * t;
-    g.setColour (juce::Colours::black);
-    g.drawLine ({ pivot, pivot + juce::Point<float> (std::sin (ang), -std::cos (ang)) * len * 0.92f }, 1.6f);
-    g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
-    g.drawText (label, r.removeFromBottom (18.0f), juce::Justification::centred);
+    const float a = angleFor (db + 18.0f);
+    g.drawLine ({ pivot, turned (pivot, a, len * 0.86f) }, 2.0f);
+    juce::Path boss; boss.addCentredArc (pivot.x, r.getBottom() + 5.0f, 22.0f, 16.0f, 0, -juce::MathConstants<float>::halfPi, juce::MathConstants<float>::halfPi, true); boss.closeSubPath();
+    g.fillPath (boss);
 }
 
 void ReelView::paint (juce::Graphics& g)
 {
-    auto b = getLocalBounds().toFloat();
-    g.setColour (juce::Colour (0xff1d1c1f));
-    g.fillRoundedRectangle (b, 8.0f);
-    const float radius = b.getHeight() * 0.36f;
-    const auto c1 = juce::Point<float> (b.getX() + radius + 24.0f, b.getCentreY() - 6.0f);
-    const auto c2 = juce::Point<float> (c1.x + radius * 2.0f + 40.0f, c1.y);
-    // the tape path between the reels, past the heads
-    g.setColour (juce::Colour (0xff3a2c22));
-    g.drawLine (c1.x, c1.y + radius * 0.8f, c2.x, c2.y + radius * 0.55f, 3.0f);
-    drawReel (g, c1, radius, angle, 0.8f);
-    drawReel (g, c2, radius, angle * 1.3f, 0.55f);
+    deck.paint (g, getWidth(), getHeight(), [this] (juce::Graphics& ig) { drawDeck (ig); });
+    drawTape (g);
+    drawReel (g, supply, reelR, angle, fullPack);
+    drawReel (g, takeUp, reelR, angle * 1.3f, thinPack);
+    for (auto c : { guideL, guideR })
+    {
+        g.setColour (brass); g.fillEllipse (disc (c, 8.0f));
+        g.setColour (ink);   g.drawEllipse (disc (c, 8.0f), 2.2f);
+        g.fillEllipse (disc (c, 2.4f));
+    }
+    inked (g, box (heads, 4.0f), wood, 2.6f, 0.45f, 4.0f);
+
+    // the name plate
     const int m = (int) proc.apvts.getRawParameterValue ("machine")->load();
     const int sp = (int) proc.apvts.getRawParameterValue ("speed")->load();
-    g.setColour (rust);
-    g.setFont (juce::FontOptions (14.0f, juce::Font::bold));
-    g.drawText (juce::String (oxyde::machineName (m)).toUpperCase() + "   " + oxyde::speedName (sp),
-                juce::Rectangle<float> (b.getX() + 16.0f, b.getBottom() - 26.0f, c2.x + radius - b.getX(), 20.0f), juce::Justification::centred);
+    g.setColour (ink);   g.fillRoundedRectangle (plate, 4.0f);
+    g.setColour (brass); g.drawRoundedRectangle (plate.reduced (3.0f), 2.5f, 1.2f);
+    g.setColour (ivory);
+    g.setFont (fonts->titleFont (19.0f));
+    g.drawText (juce::String (oxyde::machineName (m)) + ",  " + oxyde::speedName (sp), plate, juce::Justification::centred, false);
 
-    auto vu = b.withTrimmedLeft (c2.x + radius + 30.0f - b.getX()).reduced (12.0f, 20.0f);
-    const float w = (vu.getWidth() - 12.0f) / 2.0f;
-    drawVu (g, vu.removeFromLeft (w).withSizeKeepingCentre (w, juce::jmin (vu.getHeight(), w * 0.7f)), inDb, "IN");
-    vu.removeFromLeft (12.0f);
-    drawVu (g, vu.withSizeKeepingCentre (w, juce::jmin (vu.getHeight(), w * 0.7f)), outDb, "OUT");
+    drawVu (g, { 494.0f, 18.0f, 148.0f, 138.0f }, inDb, "In");
+    drawVu (g, { 662.0f, 18.0f, 148.0f, 138.0f }, outDb, "Out");
 }
 
 OxydeEditor::OxydeEditor (OxydeProcessor& p)
     : AudioProcessorEditor (&p), processor (p), reels (p)
 {
+    nameFace = juce::Typeface::createSystemTypefaceFor (nameplate::font, sizeof nameplate::font);
     setLookAndFeel (&look);
+    content.setLookAndFeel (&look);     // so the controls have it as they are made
+    content.setInterceptsMouseClicks (false, true);
     content.addAndMakeVisible (reels);
 
-    setupKnob (drive,   "drive",   "DRIVE",     " dB");
-    setupKnob (bias,    "bias",    "BIAS",      " %");
-    setupKnob (bump,    "bump",    "HEAD BUMP", " %");
-    setupKnob (wow,     "wow",     "WOW",       " %");
-    setupKnob (flutter, "flutter", "FLUTTER",   " %");
-    setupKnob (hiss,    "hiss",    "HISS",      " %");
-    setupKnob (mix,     "mix",     "MIX",       " %");
-    setupKnob (output,  "output",  "OUTPUT",    " dB");
+    setupKnob (drive,   "drive",   "Drive",     " dB");
+    setupKnob (bias,    "bias",    "Bias",      " %");
+    setupKnob (bump,    "bump",    "Head Bump", " %");
+    setupKnob (wow,     "wow",     "Wow",       " %");
+    setupKnob (flutter, "flutter", "Flutter",   " %");
+    setupKnob (hiss,    "hiss",    "Hiss",      " %");
+    setupKnob (mix,     "mix",     "Mix",       " %");
+    setupKnob (output,  "output",  "Output",    " dB");
     bias.s.setTooltip ("Under-biased (left): brighter and grittier.  Over-biased (right): darker, cleaner, more headroom.");
 
     for (int i = 0; i < oxyde::kNumMachines; ++i) machineBox.addItem (oxyde::machineName (i), i + 1);
@@ -104,7 +195,7 @@ OxydeEditor::OxydeEditor (OxydeProcessor& p)
     for (int i = 0; i < oxyde::kNumSpeeds; ++i)
     {
         auto* b = speedBtns.add (new juce::TextButton (oxyde::speedName (i)));
-        b->setColour (juce::TextButton::buttonOnColourId, rust.darker (0.4f));
+        b->setColour (juce::TextButton::buttonOnColourId, light);
         b->onClick = [this, i]
         {
             if (auto* prm = processor.apvts.getParameter ("speed"))
@@ -130,6 +221,7 @@ OxydeEditor::OxydeEditor (OxydeProcessor& p)
     }
 
     addAndMakeVisible (content);
+    setOpaque (true);
     setResizable (true, true);
     setResizeLimits (baseW * 2 / 3, baseH * 2 / 3, baseW * 2, baseH * 2);
     getConstrainer()->setFixedAspectRatio ((double) baseW / (double) baseH);
@@ -140,6 +232,7 @@ OxydeEditor::OxydeEditor (OxydeProcessor& p)
 OxydeEditor::~OxydeEditor()
 {
     stopTimer();
+    content.setLookAndFeel (nullptr);
     setLookAndFeel (nullptr);
 }
 
@@ -151,45 +244,57 @@ void OxydeEditor::syncSpeed()
 
 void OxydeEditor::setupKnob (Knob& k, const juce::String& id, const juce::String& title, const juce::String& suffix)
 {
+    content.addAndMakeVisible (k.s);      // first, so its value box is made with our colours
     k.s.setSliderStyle (juce::Slider::RotaryVerticalDrag);
-    k.s.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 74, 18);
+    k.s.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 84, 20);
     k.s.setTextValueSuffix (suffix);
-    content.addAndMakeVisible (k.s);
     k.l.setText (title, juce::dontSendNotification);
     k.l.setJustificationType (juce::Justification::centred);
-    k.l.setColour (juce::Label::textColourId, juce::Colours::lightgrey);
-    k.l.setFont (juce::FontOptions (12.0f, juce::Font::bold));
+    k.l.setFont (look.fonts->titleFont (17.0f));
     content.addAndMakeVisible (k.l);
     k.att = std::make_unique<SA> (processor.apvts, id, k.s);
 }
 
-void OxydeEditor::paint (juce::Graphics& g) { g.fillAll (juce::Colour (0xff141316)); }
+void OxydeEditor::drawStill (juce::Graphics& g)
+{
+    const Room room { w, h, railY, shelfTop };
+    drawWall (g, look.theme, room);
+    drawShelf (g, *look.fonts, room, "Tape Machine");
+    g.setColour (ink);
+    g.setFont (juce::Font (juce::FontOptions (nameFace).withHeight (38.0f)));
+    g.drawText ("Oxyde", R (22, 5, 220, 44), juce::Justification::centredLeft, false);
+
+    drawCabinet (g, look.theme.cabinet, { 22.0f, cabTop, w - 44.0f, shelfTop - cabTop });
+    g.setColour (ink);
+    g.fillRect (40.0f, rule, w - 80.0f, 1.0f);
+}
+
+void OxydeEditor::paint (juce::Graphics& g)
+{
+    g.addTransform (content.getTransform());
+    scene.paint (g, baseW, baseH, [this] (juce::Graphics& ig) { drawStill (ig); });
+}
 
 void OxydeEditor::resized()
 {
-    const float scale = (float) getWidth() / (float) baseW;
+    content.setTransform (juce::AffineTransform::scale ((float) getWidth() / (float) baseW));
     content.setBounds (0, 0, baseW, baseH);
-    content.setTransform (juce::AffineTransform::scale (scale));
 
-    auto r = juce::Rectangle<int> (0, 0, baseW, baseH).reduced (24, 12);
-    auto top = r.removeFromTop (34);
-    presets->setBounds (top.removeFromRight (340).withSizeKeepingCentre (340, 28));
-    top.removeFromRight (10);
-    machineBox.setBounds (top.removeFromRight (190));
-    top.removeFromRight (10);
-    autoGain.setBounds (top.removeFromLeft (110));
-    r.removeFromTop (8);
-    reels.setBounds (r.removeFromTop (220));
-    r.removeFromTop (10);
-    auto speeds = r.removeFromTop (30);
-    const int bw = speeds.getWidth() / oxyde::kNumSpeeds - 8;
+    presets->setBounds (baseW - 20 - 350, 12, 350, 28);
+    machineBox.setBounds (baseW - 380 - 190, 12, 190, 28);
+    autoGain.setBounds (baseW - 580 - 116, 12, 116, 28);
+
+    reels.setBounds (38, 86, 824, 228);
+    auto speeds = juce::Rectangle<int> (40, 326, baseW - 80, 30);
+    const int bw = (speeds.getWidth() - 8 * (oxyde::kNumSpeeds - 1)) / oxyde::kNumSpeeds;
     for (auto* b : speedBtns) { b->setBounds (speeds.removeFromLeft (bw)); speeds.removeFromLeft (8); }
-    r.removeFromTop (10);
+
+    auto r = juce::Rectangle<int> (40, (int) rule + 10, baseW - 80, (int) (shelfTop - rule) - 16);
     const int cw = r.getWidth() / 8;
     for (Knob* k : { &drive, &bias, &bump, &wow, &flutter, &hiss, &mix, &output })
     {
-        auto c = r.removeFromLeft (cw);
-        k->l.setBounds (c.removeFromTop (18));
-        k->s.setBounds (c);
+        auto cell = r.removeFromLeft (cw);
+        k->l.setBounds (cell.removeFromTop (20));
+        k->s.setBounds (cell);
     }
 }
